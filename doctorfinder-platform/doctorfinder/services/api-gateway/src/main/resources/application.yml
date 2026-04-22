@@ -1,0 +1,141 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: api-gateway
+  threads:
+    virtual:
+      enabled: true
+
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: 6379
+      password: ${REDIS_PASSWORD:df_redis_2024}
+
+  cloud:
+    gateway:
+      # Global CORS
+      globalcors:
+        cors-configurations:
+          '[/**]':
+            allowedOrigins:
+              - "http://localhost:3000"
+              - "${FRONTEND_URL:https://doctorfinder.com}"
+            allowedMethods: [GET, POST, PUT, PATCH, DELETE, OPTIONS]
+            allowedHeaders: ["*"]
+            allowCredentials: true
+            maxAge: 3600
+
+      # Default filters applied to all routes
+      default-filters:
+        - DedupeResponseHeader=Access-Control-Allow-Credentials Access-Control-Allow-Origin
+
+      routes:
+        # ─── Auth Service ──────────────────────────────────────────────────────
+        - id: auth-service
+          uri: http://${AUTH_SERVICE_HOST:localhost}:8081
+          predicates:
+            - Path=/api/auth/**
+          filters:
+            - name: RequestRateLimiter
+              args:
+                redis-rate-limiter.replenishRate: 10
+                redis-rate-limiter.burstCapacity: 20
+                redis-rate-limiter.requestedTokens: 1
+                key-resolver: "#{@ipKeyResolver}"
+
+        # ─── User Service ──────────────────────────────────────────────────────
+        - id: user-service
+          uri: http://${USER_SERVICE_HOST:localhost}:8082
+          predicates:
+            - Path=/api/users/**
+          filters:
+            - AuthFilter
+            - name: RequestRateLimiter
+              args:
+                redis-rate-limiter.replenishRate: 30
+                redis-rate-limiter.burstCapacity: 60
+                key-resolver: "#{@userKeyResolver}"
+
+        # ─── Doctor Service ────────────────────────────────────────────────────
+        - id: doctor-service
+          uri: http://${DOCTOR_SERVICE_HOST:localhost}:8083
+          predicates:
+            - Path=/api/doctors/**
+          filters:
+            - AuthFilter
+            - name: RequestRateLimiter
+              args:
+                redis-rate-limiter.replenishRate: 50
+                redis-rate-limiter.burstCapacity: 100
+                key-resolver: "#{@ipKeyResolver}"
+
+        # ─── Appointment Service ───────────────────────────────────────────────
+        - id: appointment-service
+          uri: http://${APPOINTMENT_SERVICE_HOST:localhost}:8084
+          predicates:
+            - Path=/api/appointments/**
+          filters:
+            - AuthFilter
+            - name: RequestRateLimiter
+              args:
+                redis-rate-limiter.replenishRate: 20
+                redis-rate-limiter.burstCapacity: 40
+                key-resolver: "#{@userKeyResolver}"
+
+        # ─── Payment Service ───────────────────────────────────────────────────
+        - id: payment-service
+          uri: http://${PAYMENT_SERVICE_HOST:localhost}:8085
+          predicates:
+            - Path=/api/payments/**
+          filters:
+            - AuthFilter
+            - name: RequestRateLimiter
+              args:
+                redis-rate-limiter.replenishRate: 10
+                redis-rate-limiter.burstCapacity: 20
+                key-resolver: "#{@userKeyResolver}"
+
+        # ─── Search Service (Public) ───────────────────────────────────────────
+        - id: search-service
+          uri: http://${SEARCH_SERVICE_HOST:localhost}:8086
+          predicates:
+            - Path=/api/search/**
+          filters:
+            - name: RequestRateLimiter
+              args:
+                redis-rate-limiter.replenishRate: 100
+                redis-rate-limiter.burstCapacity: 200
+                key-resolver: "#{@ipKeyResolver}"
+
+        # ─── Actuator health (no auth) ─────────────────────────────────────────
+        - id: actuator
+          uri: http://localhost:8080
+          predicates:
+            - Path=/actuator/**
+
+jwt:
+  secret: ${JWT_SECRET:ThisIsAVeryLongSecretKeyForDoctorFinderPlatformThatIsAtLeast256BitsLong}
+
+# Public paths that bypass AuthFilter
+gateway:
+  public-paths:
+    - /api/auth/register
+    - /api/auth/login
+    - /api/auth/refresh
+    - /api/auth/forgot-password
+    - /api/auth/reset-password
+    - /api/auth/verify-email
+    - /api/search/**
+    - /api/doctors/*/slots
+    - /api/doctors/*
+    - /api/doctors
+    - /actuator/**
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,gateway

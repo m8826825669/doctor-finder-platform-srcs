@@ -1,0 +1,62 @@
+server:
+  port: 8085
+
+spring:
+  application:
+    name: payment-service
+  threads:
+    virtual:
+      enabled: true
+
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:5432/${DB_NAME:doctorfinder}?currentSchema=payment_schema
+    username: ${DB_USER:doctorfinder}
+    password: ${DB_PASSWORD:df_secret_2024}
+    hikari:
+      maximum-pool-size: 15
+
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+        default_schema: payment_schema
+
+  flyway:
+    enabled: true
+    schemas: payment_schema
+    locations: classpath:db/migration
+
+  kafka:
+    bootstrap-servers: ${KAFKA_SERVERS:localhost:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      acks: all
+      retries: 3
+      properties:
+        enable.idempotence: true  # Exactly-once delivery for payments
+    consumer:
+      group-id: payment-service-group
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
+      auto-offset-reset: earliest
+      properties:
+        spring.json.trusted.packages: "com.doctorfinder.*"
+
+razorpay:
+  key-id: ${RAZORPAY_KEY_ID:rzp_test_xxxxxxxxxxxxx}
+  key-secret: ${RAZORPAY_KEY_SECRET:xxxxxxxxxxxxxxxxxxxxxxxx}
+  currency: INR
+  webhook-secret: ${RAZORPAY_WEBHOOK_SECRET:webhook_secret_here}
+
+app:
+  payment:
+    refund-window-hours: 24  # Allow refunds within 24h of appointment
+
+springdoc:
+  api-docs:
+    path: /api-docs
+  swagger-ui:
+    path: /swagger-ui.html
